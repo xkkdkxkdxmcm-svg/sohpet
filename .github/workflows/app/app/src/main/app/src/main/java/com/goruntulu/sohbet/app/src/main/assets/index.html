@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Görüntülü Sohbet</title>
+<!-- SOHBET-APP -->
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#0f172a;color:#e2e8f0;font-family:system-ui,-apple-system,Roboto,sans-serif}
+body{display:flex;flex-direction:column}
+.screen{display:none;flex:1;flex-direction:column;justify-content:center;padding:24px;max-width:480px;width:100%;margin:0 auto;gap:14px;position:relative}
+.screen.on{display:flex}
+h1{margin:0;font-size:28px;text-align:center}
+p{margin:0;color:#94a3b8;line-height:1.45;text-align:center}
+input{width:100%;font-size:22px;padding:14px 16px;border-radius:14px;border:2px solid #334155;background:#1e293b;color:#fff;text-align:center;outline:none}
+input:focus{border-color:#38bdf8}
+button{font-size:20px;font-weight:600;padding:16px;border:0;border-radius:14px;color:#fff;background:#334155;width:100%}
+button:active{filter:brightness(.85)}
+.green{background:#16a34a}
+.blue{background:#2563eb}
+.red{background:#dc2626}
+.link{background:transparent;color:#94a3b8;font-size:15px;font-weight:400;text-decoration:underline}
+.me{text-align:center;font-size:15px;color:#94a3b8}
+.me b{display:block;font-size:26px;color:#fff;margin-top:4px;letter-spacing:1px}
+.status{display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;color:#cbd5e1}
+.dot{width:12px;height:12px;border-radius:50%;background:#f59e0b}
+.dot.ok{background:#22c55e}
+.dot.bad{background:#ef4444}
+.msg{min-height:22px;text-align:center;color:#fbbf24;font-size:16px}
+.big{font-size:34px;font-weight:700;text-align:center;letter-spacing:1px}
+.state{font-size:20px;text-align:center;color:#94a3b8;min-height:28px}
+
+/* Arama ekranı */
+#s-call{max-width:none;padding:0;background:#000;gap:0;overflow:hidden}
+#remoteVideo{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;background:#000;display:none}
+#localVideo{position:absolute;top:12px;right:12px;width:30%;max-width:150px;aspect-ratio:3/4;object-fit:cover;border-radius:12px;background:#111;border:2px solid rgba(255,255,255,.35);display:none;z-index:3}
+.info{position:relative;z-index:2;padding:0 24px}
+#s-call.vid .info{position:absolute;top:14px;left:14px;padding:0;text-align:left;text-shadow:0 1px 4px #000}
+#s-call.vid .info .big{font-size:20px;text-align:left}
+#s-call.vid .info .state{font-size:16px;text-align:left;color:#e2e8f0;min-height:0}
+.ringBtns{position:absolute;left:24px;right:24px;bottom:calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;z-index:4}
+.ctrls{position:absolute;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));display:flex;justify-content:center;flex-wrap:wrap;gap:8px;z-index:4;padding:0 8px}
+.rbtn{width:62px;height:62px;border-radius:50%;padding:0;font-size:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(51,65,85,.9);line-height:1.1}
+.rbtn small{font-size:10px;font-weight:500;margin-top:2px}
+.rbtn.off{background:rgba(220,38,38,.9)}
+.rbtn.end{background:#dc2626}
+#toast{position:absolute;left:50%;transform:translateX(-50%);bottom:130px;background:rgba(0,0,0,.75);color:#fff;padding:8px 14px;border-radius:10px;font-size:14px;z-index:6;display:none;max-width:90%;text-align:center}
+</style>
+</head>
+<body>
+
+<section id="s-setup" class="screen">
+  <h1>Görüntülü Sohbet</h1>
+  <p>Kendine bir telefon numarası yaz. Arkadaşın seni bu numarayla arayacak.<br>Örnek: 0432 303 32 38</p>
+  <input id="setupInput" type="tel" inputmode="tel" placeholder="Telefon numaran" autocomplete="off">
+  <button id="saveBtn" class="green">Kaydet</button>
+  <div id="setupMsg" class="msg"></div>
+</section>
+
+<section id="s-home" class="screen">
+  <div class="me">Numaran<b id="meNum"></b></div>
+  <div class="status"><span id="dot" class="dot"></span><span id="statusText">Bağlanıyor…</span></div>
+  <p>Aramak istediğin kişinin numarasını yaz.</p>
+  <input id="dialInput" type="tel" inputmode="tel" placeholder="Aranacak numara" autocomplete="off">
+  <button id="videoBtn" class="green">🎥 Görüntülü Ara</button>
+  <button id="audioBtn" class="blue">📞 Sesli Ara</button>
+  <div id="homeMsg" class="msg"></div>
+  <button id="changeBtn" class="link">Numarayı değiştir</button>
+</section>
+
+<section id="s-call" class="screen">
+  <video id="remoteVideo" autoplay playsinline></video>
+  <video id="localVideo" autoplay playsinline muted></video>
+  <div class="info">
+    <div class="state" id="callLabel"></div>
+    <div class="big" id="callNum"></div>
+    <div class="state" id="callState"></div>
+  </div>
+  <div id="toast"></div>
+  <div class="ringBtns" id="ringBtns">
+    <button id="acceptBtn" class="green">📞 Cevapla</button>
+    <button id="rejectBtn" class="red">Reddet</button>
+  </div>
+  <div class="ctrls" id="ctrls">
+    <button id="muteBtn" class="rbtn"><span id="muteIc">🎤</span><small>Mikrofon</small></button>
+    <button id="camBtn" class="rbtn"><span id="camIc">📷</span><small>Kamera</small></button>
+    <button id="flipBtn" class="rbtn"><span>🔄</span><small>Çevir</small></button>
+    <button id="spkBtn" class="rbtn"><span id="spkIc">🔊</span><small>Hoparlör</small></button>
+    <button id="endBtn" class="rbtn end"><span>📞</span><small>Kapat</small></button>
+  </div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- Ayarlar ----------
+  var CFG = Object.assign(
+    { host: '0.peerjs.com', port: 443, secure: true, path: '/', key: 'peerjs' },
+    window.__SA_CFG || {}
+  );
+  var PREFIX = 'sohbet-tr-';
+  var ICE = [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    {
+      urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turns:openrelay.metered.ca:443?transport=tcp'],
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
+  ];
+  var AUDIO_C = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  var VIDEO_C = { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } };
+
+  function $(id) { return document.getElementById(id); }
+  var NAT = window.Android || null;
+  function nat(fn) {
+    try { if (NAT) NAT[fn].apply(NAT, Array.prototype.slice.call(arguments, 1)); } catch (e) {}
+  }
+
+  // ---------- Depolama ----------
+  var mem = {};
+  function sget(k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; } }
+  function sset(k, v) { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } }
+  function sdel(k) { try { localStorage.removeItem(k); } catch (e) { delete mem[k]; } }
+
+  function rand(n) {
+    var a = 'abcdefghijklmnopqrstuvwxyz0123456789', s = '', b = new Uint8Array(n);
+    try { crypto.getRandomValues(b); } catch (e) { for (var j = 0; j < n; j++) b[j] = Math.floor(Math.random() * 256); }
+    for (var i = 0; i < n; i++) s += a[b[i] % a.length];
+    return s;
+  }
+
+  var token = sget('sh_token');
+  if (!token) { token = rand(16); sset('sh_token', token); }
+
+  // ---------- Numara ----------
+  function normNum(s) {
+    var d = String(s || '').replace(/\D/g, '');
+    if (d.length === 12 && d.indexOf('90') === 0) d = '0' + d.slice(2);
+    else if (d.length === 10 && d[0] !== '0') d = '0' + d;
+    return d;
+  }
+  function validNum(d) { return d.length >= 3 && d.length <= 20; }
+  function fmt(d) {
+    if (d.length === 11 && d[0] === '0') return d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7, 9) + ' ' + d.slice(9);
+    return d;
+  }
+  function fmtTime(ms) {
+    var s = Math.floor(ms / 1000), m = Math.floor(s / 60);
+    s = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  // ---------- Durum ----------
+  var myNum = sget('sh_num') || '';
+  var call = null;
+  var ws = null, registered = false, idTaken = false, hbTimer = null, retryTimer = null;
+  var muted = false, camOn = true, speakerOn = true, msgTimer = null, toastTimer = null;
+
+  // ---------- Arayüz ----------
+  function setStatus(kind, text) {
+    $('dot').className = 'dot' + (kind ? ' ' + kind : '');
+    $('statusText').textContent = text;
+  }
+  function showMsg(text) {
+    $('homeMsg').textContent = text || '';
+    clearTimeout(msgTimer);
+    if (text) msgTimer = setTimeout(function () { $('homeMsg').textContent = ''; }, 8000);
+  }
+  function toast(text) {
+    var t = $('toast');
+    t.textContent = text;
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.style.display = 'none'; }, 4500);
+  }
+  function hasLocalVideo(c) {
+    return !!(c && c.local && c.local.getVideoTracks().length > 0);
+  }
+  function render() {
+    var setup = !myNum;
+    $('s-setup').classList.toggle('on', setup);
+    $('s-home').classList.toggle('on', !setup && !call);
+    $('s-call').classList.toggle('on', !setup && !!call);
+    if (!setup) $('meNum').textContent = fmt(myNum);
+    if (!call) return;
+
+    var ringIn = call.dir === 'in' && call.state === 'ringing';
+    var vid = !!call.video && !ringIn;
+    var lv = hasLocalVideo(call);
+
+    var t;
+    if (call.state === 'connected') t = call.weak ? 'Bağlantı zayıf…' : fmtTime(Date.now() - call.t0);
+    else if (call.state === 'connecting') t = 'Bağlanıyor…';
+    else t = call.dir === 'in' ? 'Gelen arama…' : 'Aranıyor…';
+
+    var label = '';
+    if (ringIn) label = call.video ? 'Gelen görüntülü arama' : 'Gelen sesli arama';
+    else if (!call.video) label = 'Sesli görüşme';
+
+    $('s-call').classList.toggle('vid', vid);
+    $('remoteVideo').style.display = vid ? 'block' : 'none';
+    $('localVideo').style.display = (vid && lv) ? 'block' : 'none';
+    $('callLabel').textContent = label;
+    $('callNum').textContent = fmt(call.peer);
+    $('callState').textContent = t;
+    $('ringBtns').style.display = ringIn ? 'flex' : 'none';
+    $('ctrls').style.display = ringIn ? 'none' : 'flex';
+    $('camBtn').style.display = lv ? '' : 'none';
+    $('flipBtn').style.display = lv ? '' : 'none';
+    $('muteIc').textContent = muted ? '🔇' : '🎤';
+    $('muteBtn').classList.toggle('off', muted);
+    $('camIc').textContent = camOn ? '📷' : '🚫';
+    $('camBtn').classList.toggle('off', !camOn);
+    $('spkIc').textContent = speakerOn ? '🔊' : '📱';
+    $('spkBtn').classList.toggle('off', !speakerOn);
+  }
+  setInterval(function () { if (call && call.state === 'connected') render(); }, 1000);
+
+  // ---------- Sinyalleşme (PeerJS bulut sunucusu) ----------
+  function sendSig(type, peerNum, payload) {
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify({ type: type, dst: PREFIX + peerNum, payload: payload }));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function closeSignal() {
+    clearInterval(hbTimer);
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    var s = ws;
+    ws = null;
+    registered = false;
+    if (s) {
+      s.onopen = s.onmessage = s.onerror = s.onclose = null;
+      try { s.close(); } catch (e) {}
+    }
+  }
+
+  function scheduleReconnect(ms) {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () { retryTimer = null; connectSignal(); }, ms);
+  }
+
+  function connectSignal() {
+    if (!myNum) return;
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    closeSignal();
+    idTaken = false;
+    setStatus('', 'Bağlanıyor…');
+    var url = (CFG.secure ? 'wss://' : 'ws://') + CFG.host + ':' + CFG.port + CFG.path +
+      'peerjs?key=' + encodeURIComponent(CFG.key) +
+      '&id=' + encodeURIComponent(PREFIX + myNum) +
+      '&token=' + encodeURIComponent(token);
+    var sock;
+    try { sock = new WebSocket(url); } catch (e) { setStatus('bad', 'Bağlantı kurulamadı'); scheduleReconnect(5000); return; }
+    ws = sock;
+    sock.onmessage = function (ev) {
+      if (ws !== sock) return;
+      var m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      onSignal(m);
+    };
+    sock.onerror = function () {};
+    sock.onclose = function () {
+      if (ws !== sock) return;
+      ws = null;
+      registered = false;
+      clearInterval(hbTimer);
+      if (idTaken) setStatus('bad', 'Bu numara başka bir telefonda açık. Tekrar deneniyor…');
+      else setStatus('bad', 'Bağlantı yok. Yeniden deneniyor…');
+      scheduleReconnect(idTaken ? 6000 : 2500);
+    };
+  }
+
+  function onSignal(m) {
+    var p = m.payload || {};
+    switch (m.type) {
+      case 'OPEN':
+        registered = true;
+        setStatus('ok', 'Çevrimiçi – aranabilirsin');
+        clearInterval(hbTimer);
+        hbTimer = setInterval(function () {
+          if (ws && ws.readyState === 1) { try { ws.send('{"type":"HEARTBEAT"}'); } catch (e) {} }
+        }, 5000);
+        break;
+      case 'ID-TAKEN':
+        idTaken = true;
+        break;
+      case 'INVALID-KEY':
+      case 'ERROR':
+        setStatus('bad', 'Sunucu hatası. Yeniden deneniyor…');
+        break;
+      case 'OFFER': onOffer(m, p); break;
+      case 'ANSWER': onAnswer(m, p); break;
+      case 'CANDIDATE': onCandidate(m, p); break;
+      case 'LEAVE': onLeave(m, p); break;
+      case 'EXPIRE': onExpire(m); break;
+    }
+  }
+
+  function peerOf(m) {
+    var s = String(m.src || '');
+    return s.indexOf(PREFIX) === 0 ? s.slice(PREFIX.length) : s;
+  }
+
+  // ---------- Arama yönetimi ----------
+  function newCall(dir, peer, id) {
+    return {
+      id: id || rand(10), dir: dir, peer: peer, state: 'ringing', video: false, facing: 'user', flipping: false,
+      pc: null, local: null, offer: null, pendingIce: [], outIce: [], sigReady: false,
+      t0: 0, weak: false, answered: false, remoteMs: null,
+      ringTimer: null, connTimer: null, discTimer: null
+    };
+  }
+
+  function clearCallTimers(c) {
+    clearTimeout(c.ringTimer); clearTimeout(c.connTimer); clearTimeout(c.discTimer);
+  }
+
+  function stopStream(s) {
+    if (!s) return;
+    try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+  }
+
+  function endCall(text, notify) {
+    var c = call;
+    if (!c) return;
+    call = null;
+    clearCallTimers(c);
+    if (notify) {
+      var reason;
+      if (c.dir === 'in' && c.state === 'ringing') reason = 'reject';
+      else if (c.dir === 'out' && c.state === 'ringing') reason = 'cancel';
+      else reason = 'bye';
+      sendSig('LEAVE', c.peer, { callId: c.id, reason: reason });
+    }
+    if (c.pc) {
+      c.pc.onicecandidate = c.pc.ontrack = c.pc.onconnectionstatechange = null;
+      try { c.pc.close(); } catch (e) {}
+    }
+    stopStream(c.local);
+    try { $('remoteVideo').srcObject = null; } catch (e) {}
+    try { $('localVideo').srcObject = null; } catch (e) {}
+    nat('stopRing');
+    nat('callEnded');
+    muted = false;
+    camOn = true;
+    showMsg(text || '');
+    render();
+  }
+
+  function gum(constraints) {
+    return navigator.mediaDevices.getUserMedia(constraints);
+  }
+
+  // Kamera + mikrofon ister; kamera alınamazsa sadece mikrofonla devam eder.
+  async function getMedia(wantVideo) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Bu cihaz desteklemiyor');
+    }
+    if (wantVideo) {
+      try {
+        return { stream: await gum({ audio: AUDIO_C, video: VIDEO_C }), camFailed: false };
+      } catch (e) { /* sadece ses dene */ }
+      return { stream: await gum({ audio: AUDIO_C, video: false }), camFailed: true };
+    }
+    return { stream: await gum({ audio: AUDIO_C, video: false }), camFailed: false };
+  }
+
+  function micErrorText(e) {
+    var n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'Mikrofon izni verilmedi. Ayarlar > Uygulamalar > Görüntülü Sohbet > İzinler yolundan Mikrofon ve Kamera iznini ver.';
+    if (n === 'NotFoundError') return 'Mikrofon bulunamadı.';
+    return 'Mikrofon açılamadı.';
+  }
+
+  function setLocalPreview(c) {
+    var lv = $('localVideo');
+    var vt = c.local ? c.local.getVideoTracks() : [];
+    lv.srcObject = vt.length ? new MediaStream(vt) : null;
+    lv.style.transform = c.facing === 'user' ? 'scaleX(-1)' : 'none';
+    if (vt.length) { var p = lv.play(); if (p && p.catch) p.catch(function () {}); }
+  }
+
+  function makePC(c) {
+    var pc;
+    try { pc = new RTCPeerConnection({ iceServers: ICE }); }
+    catch (e) { pc = new RTCPeerConnection({ iceServers: [ICE[0]] }); }
+    c.pc = pc;
+    pc.onicecandidate = function (e) {
+      if (!e.candidate) return;
+      var cand = e.candidate.toJSON ? e.candidate.toJSON() : e.candidate;
+      if (c.sigReady) sendSig('CANDIDATE', c.peer, { callId: c.id, candidate: cand });
+      else c.outIce.push(cand);
+    };
+    pc.ontrack = function (e) {
+      var v = $('remoteVideo');
+      if (e.streams && e.streams[0]) v.srcObject = e.streams[0];
+      else {
+        if (!c.remoteMs) c.remoteMs = new MediaStream();
+        c.remoteMs.addTrack(e.track);
+        v.srcObject = c.remoteMs;
+      }
+      var pr = v.play();
+      if (pr && pr.catch) pr.catch(function () {});
+    };
+    pc.onconnectionstatechange = function () {
+      if (call !== c) return;
+      var s = pc.connectionState;
+      if (s === 'connected') {
+        clearTimeout(c.connTimer); clearTimeout(c.discTimer);
+        c.weak = false;
+        if (c.state !== 'connected') { c.state = 'connected'; c.t0 = Date.now(); }
+        render();
+      } else if (s === 'disconnected') {
+        c.weak = true;
+        render();
+        clearTimeout(c.discTimer);
+        c.discTimer = setTimeout(function () { if (call === c) endCall('Bağlantı koptu.', true); }, 12000);
+      } else if (s === 'failed') {
+        endCall('Bağlantı kurulamadı. İnternet bağlantılarınızı kontrol edin.', true);
+      }
+    };
+    c.local.getTracks().forEach(function (t) { pc.addTrack(t, c.local); });
+    return pc;
+  }
+
+  function flushOutIce(c) {
+    c.sigReady = true;
+    var list = c.outIce; c.outIce = [];
+    list.forEach(function (cand) { sendSig('CANDIDATE', c.peer, { callId: c.id, candidate: cand }); });
+  }
+
+  function flushPendingIce(c) {
+    var list = c.pendingIce; c.pendingIce = [];
+    list.forEach(function (cand) { c.pc.addIceCandidate(cand).catch(function () {}); });
+  }
+
+  function armConnTimer(c) {
+    clearTimeout(c.connTimer);
+    c.connTimer = setTimeout(function () {
+      if (call === c && c.state !== 'connected') endCall('Bağlantı kurulamadı (zaman aşımı).', true);
+    }, 30000);
+  }
+
+  // ----- Arayan taraf -----
+  function placeCall(wantVideo) {
+    if (call) return;
+    var n = normNum($('dialInput').value);
+    if (!validNum(n)) { showMsg('Geçerli bir numara yaz.'); return; }
+    if (n === myNum) { showMsg('Kendi numaranı arayamazsın.'); return; }
+    if (!registered) { showMsg('Sunucuya bağlı değilsin. İnterneti kontrol et ve biraz bekle.'); return; }
+    var c = newCall('out', n);
+    c.video = !!wantVideo;
+    call = c;
+    muted = false;
+    camOn = true;
+    showMsg('');
+    render();
+    (async function () {
+      try {
+        var r = await getMedia(c.video);
+        c.local = r.stream;
+        if (call !== c) { stopStream(c.local); return; }
+        if (!hasLocalVideo(c)) c.video = false;
+        if (r.camFailed) toast('Kamera açılamadı, sadece sesli arama yapılıyor.');
+        setLocalPreview(c);
+        render();
+        nat('callStarted', speakerOn);
+        var pc = makePC(c);
+        var offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: c.video });
+        await pc.setLocalDescription(offer);
+        if (call !== c) return;
+        var ok = sendSig('OFFER', n, {
+          callId: c.id, from: myNum, video: c.video,
+          sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }
+        });
+        if (!ok) { endCall('Sunucuya bağlı değilsin.', false); return; }
+        flushOutIce(c);
+        c.ringTimer = setTimeout(function () {
+          if (call === c && c.state === 'ringing') endCall('Cevap vermedi.', true);
+        }, 45000);
+      } catch (e) {
+        if (call === c) endCall(c.local ? 'Arama başlatılamadı: ' + (e && e.message) : micErrorText(e), true);
+    }
+  }
+
+  // ----- Ortak -----
+  function onCandidate(m, p) {
+    var c = call;
+    if (!c || c.id !== p.callId || !p.candidate) return;
+    if (c.pc && c.pc.remoteDescription) c.pc.addIceCandidate(p.candidate).catch(function () {});
+    else c.pendingIce.push(p.candidate);
+  }
+
+  function onLeave(m, p) {
+    var c = call;
+    if (!c || peerOf(m) !== c.peer) return;
+    if (p.callId && p.callId !== c.id) return;
+    var r = p.reason, text;
+    if (r === 'reject') text = 'Arama reddedildi.';
+    else if (r === 'busy') text = 'Aranan kişi başka bir görüşmede.';
+    else if (r === 'cancel') text = 'Cevapsız arama: ' + fmt(c.peer);
+    else if (r === 'error') text = 'Karşı taraf aramayı başlatamadı.';
+    else if (c.state === 'ringing' && c.dir === 'out') text = 'Arama sonlandırıldı.';
+    else text = 'Görüşme bitti.';
+    endCall(text, false);
+  }
+
+  function onExpire(m) {
+    var c = call;
+    if (c && c.dir === 'out' && c.state === 'ringing' && m.src === PREFIX + c.peer) {
+      endCall('Bu numara şu an çevrimdışı. Karşı tarafta uygulama açık ve internete bağlı olmalı.', false);
+    }
+  }
+
+  // ----- Kamera çevirme -----
+  async function flipCamera() {
+    var c = call;
+    if (!c || !c.local || c.flipping || !c.pc) return;
+    var old = c.local.getVideoTracks()[0];
+    if (!old) return;
+    c.flipping = true;
+    var next = c.facing === 'user' ? 'environment' : 'user';
+    async function open(facing) {
+      var size = { width: { ideal: 640 }, height: { ideal: 480 } };
+      try { return await gum({ audio: false, video: Object.assign({ facingMode: { exact: facing } }, size) }); }
+      catch (e) { return await gum({ audio: false, video: Object.assign({ facingMode: { ideal: facing } }, size) }); }
+    }
+    try {
+      old.stop();
+      var s;
+      var used = next;
+      try { s = await open(next); }
+      catch (e) { s = await open(c.facing); used = c.facing; }
+      var nt = s.getVideoTracks()[0];
+      nt.enabled = camOn;
+      try { c.local.removeTrack(old); } catch (e) {}
+      c.local.addTrack(nt);
+      var senders = c.pc.getSenders();
+      for (var i = 0; i < senders.length; i++) {
+        if (senders[i].track && senders[i].track.kind === 'video') { await senders[i].replaceTrack(nt); break; }
+      }
+      c.facing = used;
+      setLocalPreview(c);
+    } catch (e) {
+      toast('Kamera değiştirilemedi.');
+    }
+    c.flipping = false;
+    render();
+  }
+
+  // ---------- Düğmeler ----------
+  $('saveBtn').onclick = function () {
+    var n = normNum($('setupInput').value);
+    if (!validNum(n)) { $('setupMsg').textContent = 'En az 3 rakam yazmalısın.'; return; }
+    myNum = n;
+    sset('sh_num', n);
+    $('setupMsg').textContent = '';
+    render();
+    connectSignal();
+  };
+  $('setupInput').onkeydown = function (e) { if (e.key === 'Enter') $('saveBtn').onclick(); };
+
+  $('videoBtn').onclick = function () { placeCall(true); };
+  $('audioBtn').onclick = function () { placeCall(false); };
+  $('dialInput').onkeydown = function (e) { if (e.key === 'Enter') placeCall(true); };
+
+  $('changeBtn').onclick = function () {
+    closeSignal();
+    sdel('sh_num');
+    myNum = '';
+    $('setupInput').value = '';
+    setStatus('', 'Bağlanıyor…');
+    render();
+  };
+
+  $('acceptBtn').onclick = acceptCall;
+  $('rejectBtn').onclick = function () { endCall('Arama reddedildi.', true); };
+  $('endBtn').onclick = function () {
+    if (!call) return;
+    var t = 'Görüşme bitti.';
+    if (call.state === 'ringing') t = 'Arama iptal edildi.';
+    endCall(t, true);
+  };
+
+  $('muteBtn').onclick = function () {
+    if (!call || !call.local) return;
+    muted = !muted;
+    call.local.getAudioTracks().forEach(function (t) { t.enabled = !muted; });
+    render();
+  };
+  $('camBtn').onclick = function () {
+    if (!call || !call.local) return;
+    camOn = !camOn;
+    call.local.getVideoTracks().forEach(function (t) { t.enabled = camOn; });
+    render();
+  };
+  $('flipBtn').onclick = flipCamera;
+  $('spkBtn').onclick = function () {
+    speakerOn = !speakerOn;
+    nat('setSpeaker', speakerOn);
+    render();
+  };
+
+  window.onAppResume = function () {
+    if (myNum && !registered) connectSignal();
+  };
+  window.addEventListener('online', function () { if (myNum && !registered) connectSignal(); });
+  setInterval(function () {
+    if (myNum && !ws && !retryTimer) connectSignal();
+  }, 10000);
+
+  // ---------- Başlat ----------
+  render();
+  if (myNum) connectSignal();
+})();
+</script>
+</body>
+</html>
