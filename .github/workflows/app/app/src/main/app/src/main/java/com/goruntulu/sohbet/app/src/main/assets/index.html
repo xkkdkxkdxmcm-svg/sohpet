@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Görüntülü Sohbet</title>
 <!-- SOHBET-APP -->
+<script>
+window.__errs = [];
+window.onerror = function (msg, src, line, col) {
+  var t = 'HATA: ' + msg + ' (satir ' + line + ':' + col + ')\n' + navigator.userAgent;
+  window.__errs.push(t);
+  var b = document.getElementById('errbox');
+  if (b) { b.style.display = 'block'; b.textContent = window.__errs.join('\n\n') + '\n\n(Kapatmak için dokun)'; }
+  try { if (window.Android && window.Android.jsError) window.Android.jsError(String(msg)); } catch (e) {}
+};
+</script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#0f172a;color:#e2e8f0;font-family:system-ui,-apple-system,Roboto,sans-serif}
@@ -49,6 +59,9 @@ button:active{filter:brightness(.85)}
 </style>
 </head>
 <body>
+
+<div id="boot" style="position:fixed;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#e2e8f0;z-index:100;font-size:18px;padding:20px;text-align:center">Yükleniyor…</div>
+<pre id="errbox" onclick="this.style.display='none'" style="display:none;position:fixed;left:0;right:0;bottom:0;max-height:70%;overflow:auto;background:#7f1d1d;color:#fff;font-size:12px;padding:10px;z-index:200;white-space:pre-wrap;margin:0"></pre>
 
 <section id="s-setup" class="screen">
   <h1>Görüntülü Sohbet</h1>
@@ -485,7 +498,77 @@ button:active{filter:brightness(.85)}
           if (call === c && c.state === 'ringing') endCall('Cevap vermedi.', true);
         }, 45000);
       } catch (e) {
-        if (call === c) endCall(c.local ? 'Arama başlatılamadı: ' + (e && e.message) : micErrorText(e), true);
+        if (call === c) endCall(c.local ? 'Arama başlatılamadı: ' + (e && e.message) : micErrorText(e), false);
+      }
+    })();
+  }
+
+  function onAnswer(m, p) {
+    var c = call;
+    if (!c || c.dir !== 'out' || c.id !== p.callId || c.answered || !p.sdp) return;
+    c.answered = true;
+    c.state = 'connecting';
+    clearTimeout(c.ringTimer);
+    armConnTimer(c);
+    render();
+    c.pc.setRemoteDescription(p.sdp).then(function () {
+      if (call === c) flushPendingIce(c);
+    }).catch(function (e) {
+      if (call === c) endCall('Bağlantı hatası: ' + (e && e.message), true);
+    });
+  }
+
+  // ----- Aranan taraf -----
+  function onOffer(m, p) {
+    var from = peerOf(m);
+    if (!p.callId || !p.sdp) return;
+    if (call) {
+      if (call.id !== p.callId) sendSig('LEAVE', from, { callId: p.callId, reason: 'busy' });
+      return;
+    }
+    var c = newCall('in', from, p.callId);
+    c.offer = p.sdp;
+    c.video = !!p.video;
+    call = c;
+    muted = false;
+    camOn = true;
+    showMsg('');
+    nat('startRing');
+    c.ringTimer = setTimeout(function () {
+      if (call === c && c.state === 'ringing') endCall('Cevapsız arama: ' + fmt(c.peer), true);
+    }, 45000);
+    render();
+  }
+
+  async function acceptCall() {
+    var c = call;
+    if (!c || c.dir !== 'in' || c.state !== 'ringing') return;
+    c.state = 'connecting';
+    clearTimeout(c.ringTimer);
+    nat('stopRing');
+    armConnTimer(c);
+    render();
+    try {
+      var r = await getMedia(c.video);
+      c.local = r.stream;
+      if (call !== c) { stopStream(c.local); return; }
+      if (r.camFailed) toast('Kamera açılamadı, sadece sesin gidiyor.');
+      setLocalPreview(c);
+      render();
+      nat('callStarted', speakerOn);
+      var pc = makePC(c);
+      await pc.setRemoteDescription(c.offer);
+      flushPendingIce(c);
+      var ans = await pc.createAnswer();
+      await pc.setLocalDescription(ans);
+      if (call !== c) return;
+      sendSig('ANSWER', c.peer, {
+        callId: c.id,
+        sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }
+      });
+      flushOutIce(c);
+    } catch (e) {
+      if (call === c) endCall(c.local ? 'Arama başlatılamadı: ' + (e && e.message) : micErrorText(e), true);
     }
   }
 
@@ -618,6 +701,8 @@ button:active{filter:brightness(.85)}
   // ---------- Başlat ----------
   render();
   if (myNum) connectSignal();
+  $('boot').style.display = 'none';
+  nat('pageReady');
 })();
 </script>
 </body>
