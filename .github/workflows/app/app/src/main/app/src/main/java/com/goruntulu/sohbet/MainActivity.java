@@ -10,6 +10,8 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Vibrator;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -20,6 +22,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
 
@@ -37,6 +40,33 @@ public class MainActivity extends Activity {
     private Vibrator vibrator;
     private PermissionRequest pendingPerm;
     private boolean permDialogOpen = false;
+    private boolean pageLoaded = false;
+    private volatile boolean pageReady = false;
+    private boolean retried = false;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final Runnable readyCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (pageReady || web == null) return;
+            if (!retried) {
+                retried = true;
+                web.reload();
+                handler.postDelayed(readyCheck, 7000);
+            } else {
+                Toast.makeText(MainActivity.this,
+                        "Sayfa başlatılamadı. Android System WebView / Chrome güncel mi kontrol et.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    };
+
+    private void loadPage() {
+        if (pageLoaded || web == null) return;
+        pageLoaded = true;
+        web.loadUrl("https://" + HOST + "/assets/index.html");
+        handler.postDelayed(readyCheck, 7000);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -90,9 +120,9 @@ public class MainActivity extends Activity {
         if (!missing.isEmpty()) {
             permDialogOpen = true;
             requestPermissions(missing.toArray(new String[0]), REQ_PERM);
+        } else {
+            loadPage();
         }
-
-        web.loadUrl("https://" + HOST + "/assets/index.html");
     }
 
     private String androidPermFor(String resource) {
@@ -154,6 +184,7 @@ public class MainActivity extends Activity {
             pendingPerm = null;
             grantAllowed(r);
         }
+        loadPage();
     }
 
     private void stopRingInternal() {
@@ -237,6 +268,21 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void pageReady() {
+            pageReady = true;
+        }
+
+        @JavascriptInterface
+        public void jsError(final String msg) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    Toast.makeText(MainActivity.this, "Hata: " + msg, Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void stopRing() {
             runOnUiThread(new Runnable() {
                 @Override
@@ -250,6 +296,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!permDialogOpen) {
+            loadPage();
+        }
         if (web != null) {
             web.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
         }
@@ -262,6 +311,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         stopRingInternal();
         try {
             audio.setSpeakerphoneOn(false);
