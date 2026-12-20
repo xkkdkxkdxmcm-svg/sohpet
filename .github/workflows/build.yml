@@ -1,0 +1,72 @@
+{
+  "name": "APK Derle",
+  "on": {
+    "push": {
+      "branches": ["main", "master"]
+    },
+    "workflow_dispatch": null
+  },
+  "permissions": {
+    "contents": "write"
+  },
+  "jobs": {
+    "build": {
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "name": "Kodu indir",
+          "uses": "actions/checkout@v4"
+        },
+        {
+          "name": "Java 17 kur",
+          "uses": "actions/setup-java@v4",
+          "with": {
+            "distribution": "temurin",
+            "java-version": "17"
+          }
+        },
+        {
+          "name": "Gradle kur",
+          "uses": "gradle/actions/setup-gradle@v4",
+          "with": {
+            "gradle-version": "8.9"
+          }
+        },
+        {
+          "name": "Dosyalari bul ve duzenle",
+          "shell": "bash",
+          "run": "set -e\nmkdir -p _proj/app/src/main/java/com/goruntulu/sohbet _proj/app/src/main/assets\necho \"=== Repodaki dosyalar ===\"\nfind . -type f -not -path './.git/*' -not -path './_proj/*' | sort\necho \"=========================\"\nMISSING=0\npick() {\n  NAME=\"$1\"; PATTERN=\"$2\"; DEST=\"$3\"\n  FOUND=\"\"\n  while IFS= read -r f; do\n    if [ -z \"$PATTERN\" ] || grep -q \"$PATTERN\" \"$f\"; then FOUND=\"$f\"; break; fi\n  done < <(find . -type f -name \"$NAME\" -not -path './.git/*' -not -path './_proj/*' | sort)\n  if [ -z \"$FOUND\" ]; then\n    echo \"EKSIK DOSYA: $NAME ($DEST)\"\n    MISSING=1\n  else\n    cp \"$FOUND\" \"_proj/$DEST\"\n    echo \"TAMAM: $FOUND -> $DEST\"\n  fi\n}\npick settings.gradle \"\" settings.gradle\npick \"*.gradle\" \"apply false\" build.gradle\npick gradle.properties \"\" gradle.properties\npick \"*.gradle\" \"namespace\" app/build.gradle\npick AndroidManifest.xml \"\" app/src/main/AndroidManifest.xml\npick MainActivity.java \"\" app/src/main/java/com/goruntulu/sohbet/MainActivity.java\npick index.html \"SOHBET-APP\" app/src/main/assets/index.html\nif [ \"$MISSING\" = \"1\" ]; then\n  echo \"Yukaridaki EKSIK DOSYA satirlarindaki dosyalari repoya ekleyin.\"\n  exit 1\nfi\n"
+        },
+        {
+          "name": "Android lisanslarini kabul et",
+          "run": "yes | \"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager\" --licenses > /dev/null || true"
+        },
+        {
+          "name": "APK derle",
+          "run": "gradle -p _proj assembleDebug --no-daemon --stacktrace"
+        },
+        {
+          "name": "APK dosyasini hazirla",
+          "run": "cp _proj/app/build/outputs/apk/debug/app-debug.apk Sohbet.apk"
+        },
+        {
+          "name": "APK yukle (Artifacts)",
+          "uses": "actions/upload-artifact@v4",
+          "with": {
+            "name": "Sohbet-apk",
+            "path": "Sohbet.apk"
+          }
+        },
+        {
+          "name": "Release olarak yayinla",
+          "uses": "softprops/action-gh-release@v2",
+          "with": {
+            "tag_name": "build-${{ github.run_number }}",
+            "name": "Sohbet build ${{ github.run_number }}",
+            "files": "Sohbet.apk"
+          }
+        }
+      ]
+    }
+  }
+}
